@@ -1,6 +1,7 @@
 import json
 import requests
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -15,7 +16,9 @@ DATE_FORMAT = "iso"
 
 URL_BASE = "https://api.the-odds-api.com/v4/sports"
 
-CACHE_DIR = "betting_lines_cache"
+# Absolute path: the cron job runs from pipeline/, but manual runs from other dirs
+# used to write a second cache wherever they were started.
+CACHE_DIR = Path(__file__).resolve().parent.parent / "betting_lines_cache"
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 #Event ids can be found in the id field in the response of the /events endpoint (see /v4/sports/{sports}/events).
@@ -26,14 +29,14 @@ ODDS_URL = URL_BASE + "/{SPORT}/events/{eventId}/odds/?apiKey={API_KEY}&regions=
 
 def get_event_ids():
     url = EVENT_URL.format(SPORT=SPORT, API_KEY=API_KEY)
-    r = requests.get(url)
+    r = requests.get(url, timeout=20)
     data = r.json()
     event_ids = [event['id'] for event in data]
     return event_ids, data
 
 def get_odds_for_event(event_id: str):
     url = ODDS_URL.format(SPORT=SPORT, API_KEY=API_KEY, REGIONS=REGIONS, MARKETS=MARKETS, DATE_FORMAT=DATE_FORMAT, ODDS_FORMAT=ODDS_FORMAT, eventId=event_id)
-    r = requests.get(url)
+    r = requests.get(url, timeout=20)
     data = r.json()
     return data
 

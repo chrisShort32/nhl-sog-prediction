@@ -71,7 +71,15 @@ def main() -> None:
     
     # Add playoffs to the df
     df = pd.concat([df, playoff_df, playoff_hist_df], ignore_index=True)
-    
+
+    # The current-playoffs files and the historical playoff files can contain the
+    # same games (e.g. 2025-26 playoffs are in both). Duplicates get double-counted
+    # in every rolling feature, so keep one row per player-game.
+    n_before = len(df)
+    df = df.drop_duplicates(subset=["game_id", "player_id"], keep="first")
+    if len(df) < n_before:
+        print(f"[{ts}] Dropped {n_before - len(df)} duplicate player-game rows across source files.")
+
     # Uncomment this filter when not training
     df = df[df["season"] == 20262027].copy()
 

@@ -6,10 +6,23 @@ import csv, json
 PROJECT_ROOT = Path(__file__).resolve().parent
 OUTPUT_FILE = PROJECT_ROOT / "todays_games.csv"
 
+def parse_record(record):
+    """Parse an API record string into (wins, losses, otl) strings.
+
+    Handles "W-L-OTL", "W-L" (playoffs / early season) and a missing record.
+    """
+    if not record:
+        return "0", "0", "0"
+    parts = record.split("-")
+    if len(parts) == 2:
+        return parts[0], parts[1], "0"
+    return parts[0], parts[1], parts[2]
+
+
 def get_games():
     today = datetime.now().date().isoformat()
     url = f"https://api-web.nhle.com/v1/score/{today}"
-    r = requests.get(url)
+    r = requests.get(url, timeout=20)
     data = r.json()
     
     game_info = []
@@ -37,21 +50,9 @@ def get_games():
         game_date = game.get("gameDate")
         venue = game.get("venue",{}).get("default")
         away_team = game.get("awayTeam", {}).get("abbrev")
-        away_team_record = game.get("awayTeam", {}).get("record")
-        record = away_team_record.split("-")
-        if len(record) < 3:
-            wins, losses = away_team_record.split("-") if away_team_record else ("0", "0")
-            otl = "0"
-        else:
-            wins, losses, otl = away_team_record.split("-") if away_team_record else ("0", "0", "0")
+        wins, losses, otl = parse_record(game.get("awayTeam", {}).get("record"))
         home_team = game.get("homeTeam", {}).get("abbrev")
-        home_team_record = game.get("homeTeam", {}).get("record")
-        record = home_team_record.split("-")
-        if len(record) < 3:
-            wins_h, losses_h = home_team_record.split("-") if home_team_record else ("0", "0")
-            otl_h = "0"
-        else:
-            wins_h, losses_h, otl_h = away_team_record.split("-") if away_team_record else ("0", "0", "0")
+        wins_h, losses_h, otl_h = parse_record(game.get("homeTeam", {}).get("record"))
 
         start_utc = game.get("startTimeUTC")
         

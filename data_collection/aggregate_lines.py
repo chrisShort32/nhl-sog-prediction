@@ -99,7 +99,7 @@ def is_today_local(commence_time_utc: Optional[str]) -> bool:
 
 def parse_events_to_alt_rows_today(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    Per-book alt rows, but ONLY for games whose commence_time is today in America/Chicago.
+    Per-book alt rows, but ONLY for games whose commence_time is today in America/Los_Angeles.
     """
     alt_rows: List[Dict[str, Any]] = []
 
@@ -240,7 +240,7 @@ def write_csv(path: str, rows: List[Dict[str, Any]]) -> None:
 # Main: load cache, filter today, aggregate, write
 # -------------------------
 ROOT = Path(__file__).resolve().parent.parent
-CACHE_DIR = Path("betting_lines_cache")
+CACHE_DIR = ROOT / "betting_lines_cache"
 
 def main() -> None:
     all_events: List[Dict[str, Any]] = []

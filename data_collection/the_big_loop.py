@@ -21,9 +21,10 @@ def process_all_games(playoffs):
     all_game_ids = load_all_game_ids(filename)
     game_ids = all_game_ids[json_title]
     total_new = 0
- 
+    failed = []
+
     print(f"\nProcessing ({len(game_ids)} games)...")
-    
+
 
     for gid in game_ids:
         print(f"Game {gid}")
@@ -32,15 +33,20 @@ def process_all_games(playoffs):
             pbp = get_play_by_play_from_game_id(gid, game_cache)
             if not stats or not pbp:
                 print(f"No data for {gid}, skipping.")
+                failed.append(gid)
                 continue
-
-
         except Exception as e:
             print(f"Error with {gid}: {e}")
+            failed.append(gid)
+            continue
 
         total_new += 1
 
     print(f"\nFinished! {total_new} new games processed.")
+    if failed:
+        # These games are NOT retried automatically (no backfill yet, see AUDIT.md D3).
+        # A postponed game also lands here. Re-fetch by hand once it is final.
+        print(f"WARNING: {len(failed)} game(s) not cached: {failed}")
 
 
 if __name__ == "__main__":

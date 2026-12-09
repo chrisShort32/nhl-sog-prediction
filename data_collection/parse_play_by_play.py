@@ -228,7 +228,7 @@ def scrape_plays(pbp, players, goalie_games):
 
 # --- Main run ---
 
-GOALIE_FILE = Path("update_goalie_event_games.csv")
+GOALIE_FILE = PROJECT_ROOT.parent / "update_goalie_event_games.csv"
 
 
 def gather_pbp_game_ids(game_cache) -> list[str]:

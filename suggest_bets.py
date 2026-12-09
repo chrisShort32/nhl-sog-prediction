@@ -24,6 +24,11 @@ def main() -> None:
         return
     
     line_file = LINES_DIR/f"betting_lines_{today_str}.csv"
+    if not line_file.exists():
+        # Lines fetch failed or returned nothing today. Predictions are still
+        # saved; skip suggestions instead of aborting the rest of the pipeline.
+        print(f"[{ts}] WARNING: no betting lines file {line_file.name}; skipping bet suggestions.")
+        return
     betting_lines = pd.read_csv(line_file)
 
     predictions = predictions[predictions["player_id"] != 8483678]  # Ignore Elias Pettersson the Defenseman
@@ -195,7 +200,17 @@ def main() -> None:
         default="avoid"
     )
 
-    markets_long["side"] = np.where(markets_long["bet_type"] == "under", "under", "over")
+    # Over-side categories showed no edge over the market in the Dec 2026 audit
+    # (AUDIT.md section 2e). While paused they are relabelled "avoid" so they are
+    # not shown or graded as bets; rule_bet_type keeps what the rules picked so
+    # they can still be evaluated later. Set to False to re-enable.
+    PAUSE_OVER_CATEGORIES = True
+    markets_long["rule_bet_type"] = markets_long["bet_type"]
+    if PAUSE_OVER_CATEGORIES:
+        paused = markets_long["bet_type"].isin(["value", "single", "parlay"])
+        markets_long.loc[paused, "bet_type"] = "avoid"
+
+    markets_long["side"] = np.where(markets_long["rule_bet_type"] == "under", "under", "over")
 
     markets_long["bet_odds"] = np.where(
         markets_long["side"] == "under",
