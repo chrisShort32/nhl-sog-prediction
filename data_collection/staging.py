@@ -347,13 +347,41 @@ def read_table(table: str, seasons: list[str] | None = None, root: Path = STAGED
 TEAM_REMAP = {53: (68, "UTA"), 59: (68, "UTA")}
 
 
-def load_skater_games(seasons: list[int] | None = None, pp_mode: str = "corrected") -> pd.DataFrame:
+# Same-game inputs for the strength-based features (features_v3.py). They are
+# post-game stats and are listed in model_spec.SAME_GAME_COLS.
+EXTRA_COLUMNS = ["sg_toi_ev_s", "sg_toi_pp_s", "sg_toi_pk_s", "sg_toi_en_s",
+                 "sg_ev_att", "sg_ev_sog", "sg_pp_att", "sg_pp_sog"]
+
+
+def _strength_extras(seasons) -> pd.DataFrame:
+    """Per player-game strength TOI (shift charts) and attempts/SOG by strength (shot events)."""
+    key = ["game_id", "player_id"]
+    sel = None if seasons is None else [str(s) for s in seasons]
+    toi = read_table("skater_toi", sel)[key + ["toi_ev_s", "toi_pp_s", "toi_pk_s", "toi_en_s"]]
+    toi = toi.rename(columns={c: f"sg_{c}" for c in ["toi_ev_s", "toi_pp_s", "toi_pk_s", "toi_en_s"]})
+    ev = read_table("shot_events", sel)
+    ev = ev[ev["shooter_id"].notna()].copy()
+    ev["player_id"] = ev["shooter_id"].astype("int64")
+    ev["sog"] = ev["event_type"].isin(["shot-on-goal", "goal"]).astype(int)
+    ev["att"] = 1
+    agg = ev.pivot_table(index=key, columns="strength", values=["att", "sog"], aggfunc="sum", fill_value=0)
+    out = pd.DataFrame(index=agg.index)
+    for st in ("ev", "pp"):
+        for v in ("att", "sog"):
+            out[f"sg_{st}_{v}"] = agg[(v, st)] if (v, st) in agg.columns else 0
+    return toi.merge(out.reset_index(), on=key, how="outer")
+
+
+def load_skater_games(seasons: list[int] | None = None, pp_mode: str = "corrected",
+                      extras: bool = False) -> pd.DataFrame:
     """One row per skater per game: the columns the feature pipeline expects
     (SKATER_COLUMNS) plus is_playoffs. Replaces the box+pbp CSV merges.
 
     seasons: e.g. [20262027]; None = every staged season.
     pp_mode: "corrected" or "legacy" PP/PK counting (see module docstring). It must
              match the convention the model in use was trained on (model_spec.PP_MODE).
+    extras: also attach EXTRA_COLUMNS (NaN TOI where no shift chart exists; attempt
+            and SOG counts by strength are 0 when the player had none).
     """
     if pp_mode not in ("corrected", "legacy"):
         raise ValueError(pp_mode)
@@ -365,6 +393,11 @@ def load_skater_games(seasons: list[int] | None = None, pp_mode: str = "correcte
         df.loc[df["team_id"] == old, ["team_id", "team"]] = [new, abbrev]
         df.loc[df["opponent_id"] == old, ["opponent_id", "opponent"]] = [new, abbrev]
     df["is_playoffs"] = (df["game_id"].astype(str).str[4:6] == "03").astype(int)
+    if extras:
+        x = _strength_extras(seasons)
+        df = df.merge(x, on=["game_id", "player_id"], how="left")
+        for c in ["sg_ev_att", "sg_ev_sog", "sg_pp_att", "sg_pp_sog"]:
+            df[c] = df[c].fillna(0).astype("int64")
     return df
 
 

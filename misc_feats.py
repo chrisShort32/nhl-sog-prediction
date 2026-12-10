@@ -17,6 +17,10 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 from datetime import datetime
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from features_v3 import add_features  # noqa: E402
 
 def main(out_dir: Path | None = None) -> None:
     """Writes df_model.parquet and player_latest.parquet to out_dir
@@ -299,8 +303,14 @@ def main(out_dir: Path | None = None) -> None:
         .fillna(0)
     )
 
+    # Phase 3 features (usage, TOI-weighted rates, opponent by position, ...)
+    df = add_features(df)
+
+    # Latest row per player in the newest season (the daily build also loads last
+    # season for carry-over features; those players are not on tonight's slate).
     player_latest = (
-        df.sort_values(["player_id", "game_date", "game_id"])
+        df[df["season"] == df["season"].max()]
+        .sort_values(["player_id", "game_date", "game_id"])
             .groupby("player_id", as_index=False)
             .tail(1)
             .copy()

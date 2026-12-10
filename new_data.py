@@ -29,8 +29,11 @@ def main(mode: str = "daily", pp_mode: str | None = None) -> None:
     pp_mode = pp_mode or model_spec.PP_MODE
     print(f"[{ts}] Starting new data pipeline ({mode}, PP convention: {pp_mode})...")
 
-    seasons = [CURRENT_SEASON] if mode == "daily" else None
-    df = load_skater_games(seasons, pp_mode=pp_mode)
+    # The daily run also loads last season: features are grouped by season, so this
+    # only feeds the carry-over features (previous-season rates, days since last game).
+    prev = (CURRENT_SEASON // 10000 - 1) * 10000 + CURRENT_SEASON // 10000
+    seasons = [prev, CURRENT_SEASON] if mode == "daily" else None
+    df = load_skater_games(seasons, pp_mode=pp_mode, extras=True)
     dups = df.duplicated(["game_id", "player_id"]).sum()
     if dups:
         raise RuntimeError(f"{dups} duplicate player-game rows in staged data")

@@ -49,6 +49,11 @@ SAME_GAME_COLS = {
     "opponent_otl", "game_outcome", "team_win_game", "team_goal_diff",
     "opp_goals_for", "opp_goals_against", "opp_goal_diff",
     "team_pim_game", "opp_pim_game",
+    # strength TOI and attempts/SOG by strength (staging.EXTRA_COLUMNS)
+    "sg_toi_ev_s", "sg_toi_pp_s", "sg_toi_pk_s", "sg_toi_en_s",
+    "sg_ev_att", "sg_ev_sog", "sg_pp_att", "sg_pp_sog",
+    # per-game intermediates built in features_v3.py
+    "sg_team_pp_time_s", "sg_pp_share", "sg_toi_s",
 }
 
 # Columns that are pre-game but should not be features:
