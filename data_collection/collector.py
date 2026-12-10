@@ -27,8 +27,9 @@ GAME_TYPES = {2, 3}           # regular season, playoffs
 MIN_INTERVAL_S = 0.35         # polite rate limit between requests
 DEFAULT_LOOKBACK_DAYS = 14
 # Fetch shift charts (EV/PP/SH TOI) for games in the daily look-back window.
-# Off until the historical backfill is approved; see AUDIT.md Phase 2.
-DAILY_SHIFTS = False
+# Historical backfill done 2026-12-09 (backfill_shifts.py). Missing charts in the
+# 14-day window are retried each day; older gaps: rerun backfill_shifts.
+DAILY_SHIFTS = True
 
 
 class Client:
