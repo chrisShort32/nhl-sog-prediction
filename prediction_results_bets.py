@@ -1,6 +1,9 @@
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from data_collection.staging import load_skater_games  # noqa: E402
 import numpy as np
 
 def main() -> None:
@@ -12,30 +15,9 @@ def main() -> None:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     print(f"[{ts}] Starting tracking of betting results...")
     
-    update_box_df = pd.read_csv(ROOT / "data_collection/update_box.csv")
-    update_pbp_df = pd.read_csv(ROOT / "data_collection/update_pbp.csv")
-    
-    playoff_box_df = pd.read_csv(ROOT / "data_collection/playoff_box.csv")
-    playoff_pbp_df = pd.read_csv(ROOT / "data_collection/playoff_pbp.csv")
-    
-    playoff_df = pd.merge(
-        playoff_box_df,
-        playoff_pbp_df,
-        on=["season", "game_id", "team_id", "player_id"],
-        how="inner"
-    )
-    playoff_df["is_playoffs"] = 1
-    # Merge PBP and box
-    df = pd.merge(
-        update_box_df,
-        update_pbp_df,
-        on=["season", "game_id", "team_id", "player_id"],
-        how="inner"
-    )
-    
-    df["is_playoffs"] = 0
-    
-    df = pd.concat([df, playoff_df], ignore_index=True)
+    # Actual results for every staged season (the old update/playoff CSVs only
+    # covered the current season, so older predictions dropped out of grading).
+    df = load_skater_games()
     
     pred_files = list(PRED_DIR.glob("preds_*.csv"))
     pred_dfs = [pd.read_csv(f) for f in pred_files]

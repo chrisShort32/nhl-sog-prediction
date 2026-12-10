@@ -330,6 +330,31 @@ def read_table(table: str, seasons: list[str] | None = None, root: Path = STAGED
     return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
 
 
+# Arizona Coyotes (53) and Utah Hockey Club (59) are mapped to Utah Mammoth (68).
+TEAM_REMAP = {53: (68, "UTA"), 59: (68, "UTA")}
+
+
+def load_skater_games(seasons: list[int] | None = None, pp_mode: str = "corrected") -> pd.DataFrame:
+    """One row per skater per game: the columns the feature pipeline expects
+    (SKATER_COLUMNS) plus is_playoffs. Replaces the box+pbp CSV merges.
+
+    seasons: e.g. [20262027]; None = every staged season.
+    pp_mode: "corrected" or "legacy" PP/PK counting (see module docstring). It must
+             match the convention the model in use was trained on (model_spec.PP_MODE).
+    """
+    if pp_mode not in ("corrected", "legacy"):
+        raise ValueError(pp_mode)
+    df = read_table("skater_game", None if seasons is None else [str(s) for s in seasons])
+    if pp_mode == "legacy":
+        df = df.drop(columns=PP_COUNT_COLUMNS).rename(columns={f"legacy_{c}": c for c in PP_COUNT_COLUMNS})
+    df = df[SKATER_COLUMNS].copy()
+    for old, (new, abbrev) in TEAM_REMAP.items():
+        df.loc[df["team_id"] == old, ["team_id", "team"]] = [new, abbrev]
+        df.loc[df["opponent_id"] == old, ["opponent_id", "opponent"]] = [new, abbrev]
+    df["is_playoffs"] = (df["game_id"].astype(str).str[4:6] == "03").astype(int)
+    return df
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)

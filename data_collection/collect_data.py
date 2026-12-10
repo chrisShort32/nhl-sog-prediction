@@ -1,6 +1,4 @@
-from .the_big_loop import process_all_games as fetch_game_data
-from .parse_box_score import main as parse_box_scores
-from .parse_play_by_play import main as parse_play_by_plays
+from .collector import daily as collect_games
 from .get_todays_games import get_games as get_todays_games
 from .get_lines import main as fetch_betting_lines
 from .aggregate_lines import main as aggregate_betting_lines
@@ -25,14 +23,11 @@ def run_step(name, func, *args, critical=True, failures=None):
 
 
 def main():
-    playoffs = False ## flip when playoffs start
     failures = []
 
-    run_step("Processing yesterdays game data", fetch_game_data, playoffs, failures=failures)
-
-    run_step("Parsing boxscore data", parse_box_scores, playoffs, failures=failures)
-
-    run_step("Parsing play-by-play data", parse_play_by_plays, playoffs, failures=failures)
+    # Every final regular-season or playoff game from the last 14 days that isn't
+    # stored yet -> raw store -> staged tables. No playoffs switch needed.
+    run_step("Collecting final games (schedule-driven, with backfill)", collect_games, failures=failures)
 
     run_step("Getting today's games", get_todays_games, failures=failures)
 

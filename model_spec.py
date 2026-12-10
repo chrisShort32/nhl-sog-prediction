@@ -16,6 +16,11 @@ import numpy as np
 import pandas as pd
 
 THRESHOLDS = [2, 3, 4, 5]
+
+# Power-play counting convention for pp_*/pk_* inputs (data_collection/staging.py).
+# Must match what the deployed model was trained on: v8 was trained on "legacy".
+# Switch to "corrected" only together with a model retrained on corrected data.
+PP_MODE = "legacy"
 TARGET_COL = "shots_on_goal"
 
 # Identifiers, names, text and timestamps: never features.
