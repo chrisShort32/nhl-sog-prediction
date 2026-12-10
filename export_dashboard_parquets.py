@@ -38,7 +38,10 @@ def main() -> None:
     print(f"[{ts}] Starting export of dashboard parquets...")
     
     pred_file = newest_csv(PRED_DIR)
-    bets_file = newest_csv(BETS_DIR)
+    # Only today's suggestions: before the pre-game line fetch has run, publish an
+    # empty table instead of re-publishing yesterday's bets as "latest".
+    today = datetime.now().strftime("%Y%m%d")
+    bets_file = BETS_DIR / f"suggested_bets_full_{today}.csv"
 
     run_date = datetime.now().date().isoformat()
     
@@ -49,7 +52,11 @@ def main() -> None:
     latest_dir.mkdir(parents=True, exist_ok=True)
     
     df_pred = pd.read_csv(pred_file)
-    df_bets = pd.read_csv(bets_file)
+    if bets_file.exists():
+        df_bets = pd.read_csv(bets_file)
+    else:
+        df_bets = pd.read_csv(newest_csv(BETS_DIR), nrows=0)
+        print(f"[{ts}] No suggestions for today yet (pre-game line fetch pending); exporting an empty table.")
 
     
     atomic_write_parquet(df_pred, latest_dir / "predictions.parquet")
@@ -72,7 +79,7 @@ def main() -> None:
     meta_data = {
         "run_date": run_date,
         "pred_file": pred_file.name,
-        "bets_file": bets_file.name,
+        "bets_file": bets_file.name if bets_file.exists() else None,
         "eval_files": eval_written,
         "export_timestamp": ts,
     }

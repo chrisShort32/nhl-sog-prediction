@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 
 ALT_MARKET_KEY = "player_shots_on_goal_alternate"
+STD_MARKET_KEY = "player_shots_on_goal"          # standard over/under (both sides priced)
+USER_BOOK = "bovada"                             # the book bets are placed at
 LOCAL_TZ = ZoneInfo("America/Los_Angeles")
 
 
@@ -118,34 +120,33 @@ def parse_events_to_alt_rows_today(events: List[Dict[str, Any]]) -> List[Dict[st
             book_key = book.get("key", "")
             markets = book.get("markets", []) or []
 
-            alt_market = next((m for m in markets if m.get("key") == ALT_MARKET_KEY), None)
-            if not alt_market:
-                continue
-            last_update = alt_market.get("last_update") or book.get("last_update")
+            for alt_market in (m for m in markets if m.get("key") in (ALT_MARKET_KEY, STD_MARKET_KEY)):
+                last_update = alt_market.get("last_update") or book.get("last_update")
+                for out in alt_market.get("outcomes", []) or []:
+                    player = out.get("description") or out.get("player") or ""
+                    point = out.get("point")
+                    price = out.get("price")
+                    if not player or point is None:
+                        continue
 
-            for out in alt_market.get("outcomes", []) or []:
-                player = out.get("description") or out.get("player") or ""
-                point = out.get("point")
-                price = out.get("price")
-                if not player or point is None:
-                    continue
+                    try:
+                        pt = float(point)
+                    except (TypeError, ValueError):
+                        continue
 
-                try:
-                    pt = float(point)
-                except (TypeError, ValueError):
-                    continue
-
-                alt_rows.append({
-                    "event_id": event_id,
-                    "home_team": home_team,
-                    "away_team": away_team,
-                    "book_key": book_key,
-                    "player_name": player,
-                    "point": pt,          # e.g. 1.5, 2.5, 3.5...
-                    "price": price,
-                    "imp_prob": american_to_implied_prob(price),
-                    "last_update": last_update,
-                })
+                    alt_rows.append({
+                        "event_id": event_id,
+                        "home_team": home_team,
+                        "away_team": away_team,
+                        "book_key": book_key,
+                        "market": alt_market.get("key"),
+                        "side": out.get("name") or "Over",
+                        "player_name": player,
+                        "point": pt,          # e.g. 1.5, 2.5, 3.5...
+                        "price": price,
+                        "imp_prob": american_to_implied_prob(price),
+                        "last_update": last_update,
+                    })
 
     return alt_rows
 
@@ -157,8 +158,9 @@ def aggregate_alt_wide_mincols(alt_rows: List[Dict[str, Any]]) -> List[Dict[str,
       odds_3p = Over 2.5
       odds_4p = Over 3.5
       odds_5p = Over 4.5
-    Minimal columns only.
+    Minimal columns only. Built from Over prices of either market.
     """
+    alt_rows = [r for r in alt_rows if r.get("side", "Over") == "Over"]
     VALID_K = {2, 3, 4, 5}
 
     def point_to_kplus(pt: float) -> Optional[int]:
@@ -238,6 +240,39 @@ def write_csv(path: str, rows: List[Dict[str, Any]]) -> None:
         w.writerows(rows)
 
 
+def aggregate_ou(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Two-sided lines (standard market): one row per (player, game, point) with
+    average / best Over and Under prices, the fair Over probability (each book's
+    Over/Under de-vigged multiplicatively, then averaged) and the user's book prices."""
+    import pandas as pd
+    df = pd.DataFrame([r for r in rows if r.get("market") == STD_MARKET_KEY])
+    if df.empty:
+        return []
+    df["dec"] = df["price"].map(lambda o: (1 + 100 / abs(o)) if o < 0 else (1 + o / 100))
+    key = ["event_id", "player_name", "home_team", "away_team", "point"]
+    piv = df.pivot_table(index=key + ["book_key"], columns="side", values="imp_prob", aggfunc="mean").reset_index()
+    if not {"Over", "Under"} <= set(piv.columns):
+        return []
+    piv = piv.dropna(subset=["Over", "Under"])
+    piv["fair_over"] = piv["Over"] / (piv["Over"] + piv["Under"])
+    piv["hold"] = piv["Over"] + piv["Under"] - 1
+    out = piv.groupby(key).agg(n_books=("book_key", "nunique"), fair_over=("fair_over", "mean"),
+                               avg_hold=("hold", "mean"), imp_over=("Over", "mean"), imp_under=("Under", "mean")).reset_index()
+    out["avg_over_odds"] = out["imp_over"].map(implied_prob_to_american)
+    out["avg_under_odds"] = out["imp_under"].map(implied_prob_to_american)
+    for side in ("Over", "Under"):
+        best = (df[df["side"] == side].sort_values("dec", ascending=False).drop_duplicates(key)
+                [key + ["price", "book_key"]].rename(columns={"price": f"best_{side.lower()}_odds",
+                                                               "book_key": f"best_{side.lower()}_book"}))
+        out = out.merge(best, on=key, how="left")
+        ub = (df[(df["side"] == side) & (df["book_key"] == USER_BOOK)][key + ["price"]]
+              .rename(columns={"price": f"{USER_BOOK}_{side.lower()}_odds"}))
+        out = out.merge(ub.drop_duplicates(key), on=key, how="left")
+    out["threshold"] = (out["point"] + 0.5).astype(int)
+    out = out[(out["point"] % 1 == 0.5) & out["threshold"].between(2, 5)]
+    return out.drop(columns=["imp_over", "imp_under"]).to_dict("records")
+
+
 # -------------------------
 # Main: load cache, filter today, aggregate, write
 # -------------------------
@@ -269,13 +304,23 @@ def main() -> None:
     write_csv(ROOT / f"betting_lines/betting_lines_{today_str}.csv", alt_wide)
     print(f"Wrote betting_lines_{today_str}.csv")
 
-    # Per-book prices (one row per book / player / point) with the book's update
-    # time. Needed later for best-price EV and de-vigging; the averaged file
-    # above loses this.
+    # Two-sided standard-market lines (real Under prices, exact de-vig).
+    ou = aggregate_ou(alt_rows)
+    if ou:
+        ou_dir = ROOT / "betting_lines" / "ou"
+        ou_dir.mkdir(parents=True, exist_ok=True)
+        import pandas as pd
+        pd.DataFrame(ou).to_csv(ou_dir / f"betting_lines_ou_{today_str}.csv", index=False)
+        print(f"Wrote ou/betting_lines_ou_{today_str}.csv ({len(ou)} two-sided lines)")
+    else:
+        print("No two-sided (standard market) lines today.")
+
+    # Per-book prices (one row per book / market / side / player / point) with the
+    # book's update time.
     if alt_rows:
         books_dir = ROOT / "betting_lines" / "books"
         books_dir.mkdir(parents=True, exist_ok=True)
-        fields = ["event_id", "home_team", "away_team", "book_key", "player_name",
+        fields = ["event_id", "home_team", "away_team", "book_key", "market", "side", "player_name",
                   "point", "price", "imp_prob", "last_update"]
         with open(books_dir / f"betting_lines_books_{today_str}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fields)

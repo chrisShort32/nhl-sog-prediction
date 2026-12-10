@@ -1,7 +1,5 @@
 from .collector import daily as collect_games
 from .get_todays_games import get_games as get_todays_games
-from .get_lines import main as fetch_betting_lines
-from .aggregate_lines import main as aggregate_betting_lines
 
 
 def run_step(name, func, *args, critical=True, failures=None):
@@ -31,9 +29,8 @@ def main():
 
     run_step("Getting today's games", get_todays_games, failures=failures)
 
-    run_step("Fetching betting lines", fetch_betting_lines, critical=False)
-
-    run_step("Aggregating betting lines", aggregate_betting_lines, critical=False)
+    # Betting lines are fetched later by pregame_lines.py (2 hours before the first
+    # puck drop), when books - Bovada in particular - have posted SOG props.
 
     if failures:
         raise RuntimeError(f"Data collection failed in: {', '.join(failures)}")

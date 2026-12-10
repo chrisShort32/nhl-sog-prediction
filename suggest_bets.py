@@ -183,6 +183,22 @@ def main() -> None:
 
     markets_long = pd.concat(rows, ignore_index=True)
 
+    # Two-sided standard-market lines: exact de-vig and real Under prices.
+    markets_long = attach_ou(markets_long, predictions, LINES_DIR, today_str)
+    # Under price, best source first: Bovada's real price; else a Bovada-style
+    # estimate from the de-vigged fair probability ((1 - p_fair) x (1 + VIG), VIG = the
+    # user's measured ~6% Bovada hold); else the original estimate from the over price.
+    markets_long["under_price_source"] = np.where(markets_long["odds_under_est"].notna(), "est_from_over", None)
+    fair_ok = markets_long["fair_over_ou"].notna()
+    est_fair = (1 - markets_long["fair_over_ou"]) * (1 + VIG)
+    markets_long.loc[fair_ok, "odds_under_est"] = est_fair[fair_ok].apply(prob_to_american)
+    markets_long.loc[fair_ok, "under_price_source"] = "est_from_fair"
+    bov = markets_long["bovada_under_odds"].notna()
+    markets_long.loc[bov, "odds_under_est"] = markets_long.loc[bov, "bovada_under_odds"]
+    markets_long.loc[bov, "under_price_source"] = "bovada"
+    markets_long["imp_under_est"] = markets_long["odds_under_est"].apply(american_to_prob)
+    markets_long["edge_under_est"] = markets_long["p_under"] - markets_long["imp_under_est"]
+
     # Expected value vs the de-vigged market (ev_layer.py). Informational unless
     # UNDER_RULE = "ev"; break-even "min_odds_*" columns are always provided.
     cal = ev_layer.load_calibration()
@@ -312,6 +328,38 @@ def main() -> None:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     print(f"Suggest bets process complete at {ts}. Data saved to {out_path}")
     
+OU_COLUMNS = {"fair_over": "fair_over_ou", "n_books": "n_books_ou", "avg_hold": "avg_hold_ou",
+              "avg_under_odds": "avg_under_odds", "best_under_odds": "best_under_odds",
+              "best_under_book": "best_under_book", "bovada_over_odds": "bovada_over_odds",
+              "bovada_under_odds": "bovada_under_odds"}
+
+
+def attach_ou(ml: pd.DataFrame, predictions: pd.DataFrame, lines_dir: Path, today_str: str) -> pd.DataFrame:
+    """Merge aggregate_lines' two-sided file (fair probability, real Under prices)."""
+    ml = ml.copy()
+    f = lines_dir / "ou" / f"betting_lines_ou_{today_str}.csv"
+    for c in OU_COLUMNS.values():
+        ml[c] = np.nan
+    if not f.exists():
+        return ml
+    ou = pd.read_csv(f)
+    names = ou[["player_name", "home_team", "away_team"]].drop_duplicates()
+    m, _ = match_lines(predictions, names)
+    if m.empty:
+        return ml
+    m = m.rename(columns={"line_player_name": "player_name"})
+    ou = ou.merge(m[["player_name", "home_team", "away_team", "game_id", "player_id"]],
+                  on=["player_name", "home_team", "away_team"])
+    keep = ["game_id", "player_id", "threshold"] + [c for c in OU_COLUMNS if c in ou.columns]
+    ou = ou[keep].rename(columns=OU_COLUMNS).drop_duplicates(["game_id", "player_id", "threshold"])
+    ml = ml.drop(columns=[c for c in ou.columns if c in ml.columns and c not in ("game_id", "player_id", "threshold")])
+    ml = ml.merge(ou, on=["game_id", "player_id", "threshold"], how="left")
+    for c in OU_COLUMNS.values():
+        if c not in ml:
+            ml[c] = np.nan
+    return ml
+
+
 def attach_best_prices(ml: pd.DataFrame, predictions: pd.DataFrame, lines_dir: Path, today_str: str) -> pd.DataFrame:
     """Best over price across books (from aggregate_lines' per-book file), if present."""
     f = lines_dir / "books" / f"betting_lines_books_{today_str}.csv"
@@ -320,6 +368,8 @@ def attach_best_prices(ml: pd.DataFrame, predictions: pd.DataFrame, lines_dir: P
     if not f.exists():
         return ml
     b = pd.read_csv(f)
+    if "side" in b.columns:
+        b = b[b["side"] == "Over"]
     b = b[(b["point"] % 1 == 0.5) & b["point"].between(1.5, 4.5)].copy()
     b["threshold"] = (b["point"] + 0.5).astype(int)
     b["dec"] = ev_layer.american_to_dec(b["price"])

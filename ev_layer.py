@@ -63,6 +63,20 @@ def add_ev_columns(ml: pd.DataFrame, cal: dict, min_edge: float = MIN_EDGE) -> p
         b = c["blend"]
         ml.loc[i, "p_fair"] = pf
         ml.loc[i, "p_blend"] = _sig(b["intercept"] + b["w_market"] * _logit(pf) + b["w_model"] * _logit(ml.loc[i, "p_over"]))
+    # Where the standard two-sided market is available, its exact de-vig replaces the
+    # empirical map; the blend weights are reused (fitted on alternate-market history,
+    # refit once enough two-sided history exists).
+    ml["fair_source"] = np.where(ml["p_fair"].notna(), "alt_map", None)
+    if "fair_over_ou" in ml:
+        for k, c in cal["thresholds"].items():
+            i = (ml["threshold"] == int(k)) & ml["fair_over_ou"].notna() & ml["p_over"].notna()
+            if not i.any():
+                continue
+            b = c["blend"]
+            pf = ml.loc[i, "fair_over_ou"].astype(float)
+            ml.loc[i, "p_fair"] = pf
+            ml.loc[i, "p_blend"] = _sig(b["intercept"] + b["w_market"] * _logit(pf) + b["w_model"] * _logit(ml.loc[i, "p_over"]))
+            ml.loc[i, "fair_source"] = "two_sided"
     p_u = 1 - ml["p_blend"]
     ml["p_under_blend"] = p_u
     ml["ev_over"] = ml["p_blend"] * american_to_dec(ml["odds_over"]) - 1
