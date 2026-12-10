@@ -290,6 +290,15 @@ def build_season(season: str) -> dict[str, pd.DataFrame]:
             raise RuntimeError(f"{gid}: boxscore stored without play-by-play")
         g, sk_box, gl = parse_box(box)
         pbp = raw_store.read(gid, "play-by-play")
+        # goalie identity (full name, number, headshot) comes from the play-by-play roster
+        roster = {r.get("playerId"): r for r in pbp.get("rosterSpots", []) if r.get("positionCode") == "G"}
+        for row in gl:
+            r = roster.get(row["player_id"], {})
+            row["first_name"] = (r.get("firstName") or {}).get("default")
+            row["last_name"] = (r.get("lastName") or {}).get("default")
+            row["player_name"] = f"{row['first_name']} {row['last_name']}" if row["first_name"] else row["name"]
+            row["sweater_number"] = r.get("sweaterNumber")
+            row["headshot_url"] = r.get("headshot")
         sk_pbp, ev = parse_pbp(pbp)
         if raw_store.exists(gid, "shiftcharts"):
             t = toi_by_strength(raw_store.read(gid, "shiftcharts"), pbp)
