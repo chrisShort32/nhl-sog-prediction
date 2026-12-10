@@ -36,3 +36,7 @@ data_collection/update_game_cache/
 # OS / editor
 .DS_Store
 .vscode/
+
+# Raw / staged data store (data_collection/raw_store.py, staging.py)
+data/
+features/
