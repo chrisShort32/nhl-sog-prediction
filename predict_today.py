@@ -1,6 +1,4 @@
-import json
 import sys
-import joblib
 import pandas as pd
 from pathlib import Path
 from datetime import datetime
@@ -20,13 +18,11 @@ def main() -> None:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     print(f"[{ts}] Starting today's prediction process (model {MODEL_VERSION})...")
 
-    FEATURE_COLS = json.loads((ART_DIR / "feature_cols.json").read_text())
-    meta = json.loads((ART_DIR / "metadata.json").read_text())
-    model_pp = meta.get("pp_mode", "legacy")  # v8 predates the field and used legacy counts
+    bundle = model_spec.load_model(ART_DIR)
+    model_pp = bundle["meta"].get("pp_mode", "legacy")  # v8 predates the field and used legacy counts
     if model_pp != model_spec.PP_MODE:
         raise RuntimeError(f"Model {MODEL_VERSION} was trained with pp_mode={model_pp!r} but the "
                            f"pipeline builds features with model_spec.PP_MODE={model_spec.PP_MODE!r}")
-    models = {k: joblib.load(ART_DIR / f"lgbm_p_ge{k}.joblib") for k in model_spec.THRESHOLDS}
 
     # Tonight's rows are the skeleton rows added by inject_slate.py: one per player
     # on each team playing today, with features built by the same code as training
@@ -37,8 +33,7 @@ def main() -> None:
         print(f"[{ts}] No games on today's slate. Nothing to predict.")
         return
 
-    raw = {k: m.predict_proba(model_spec.make_X(tonight, FEATURE_COLS))[:, 1] for k, m in models.items()}
-    for k, p in model_spec.monotone_probs(raw).items():
+    for k, p in model_spec.predict_bundle(bundle, tonight).items():
         tonight[f"p_ge{k}"] = p
     tonight["model_version"] = MODEL_VERSION
 

@@ -117,3 +117,62 @@ def monotone_probs(probs: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
         running = p if running is None else np.minimum(running, p)
         out[k] = running
     return out
+
+
+# ---------------------------------------------------------------- feature sets
+# "v8"  : the pre-Phase-3 feature set (everything except the f3_ features)
+# "all" : every allowed column, including f3_
+# "lean": curated ~50 features (AUDIT.md 2b/2c): the strongest existing families
+#         plus the Phase 3 usage / rate / opponent features
+LEAN_BASE = [
+    "plr_pre_avg_shots", "plr_roll5_shots", "plr_roll10_shots", "plr_pre_avg_att", "plr_roll10_att",
+    "plr_pp_att_pre_avg", "plr_roll5_toi", "plr_roll10_toi", "plr_miss_att_pre_avg", "plr_blk_att_pre_avg",
+    "position_D", "is_home", "is_playoffs", "team_days_rest", "opp_days_rest", "days_since_start",
+    "opp_shots_against_avg", "opp_shots_against_rolling_10", "opp_attempts_avg", "team_attempts_avg",
+    "team_shots_avg",
+]
+
+
+def feature_set(df: pd.DataFrame, name: str) -> list[str]:
+    allowed = feature_columns(df)
+    if name == "all":
+        return allowed
+    if name == "v8":
+        return [c for c in allowed if not c.startswith("f3_")]
+    if name == "lean":
+        return [c for c in LEAN_BASE if c in allowed] + [c for c in allowed if c.startswith("f3_")]
+    raise ValueError(f"unknown feature set {name!r}")
+
+
+# ---------------------------------------------------------------- model bundles
+# A model artifact dir holds metadata.json (incl. "model_type"), feature_cols.json and:
+#   model_type "clf4"   : lgbm_p_ge{k}.joblib, one binary classifier per threshold
+#   model_type "poisson": lgbm_poisson.joblib, one count model; P(k+) from the Poisson tail
+def poisson_tail(lam, thresholds=THRESHOLDS) -> dict[int, np.ndarray]:
+    from scipy.stats import poisson
+    lam = np.clip(np.asarray(lam, dtype=float), 1e-6, None)
+    return {k: 1.0 - poisson.cdf(k - 1, lam) for k in thresholds}
+
+
+def load_model(art_dir) -> dict:
+    import json
+    from pathlib import Path
+    import joblib
+    art_dir = Path(art_dir)
+    meta = json.loads((art_dir / "metadata.json").read_text())
+    feats = json.loads((art_dir / "feature_cols.json").read_text())
+    mtype = meta.get("model_type", "clf4")  # v8 predates the field
+    if mtype == "clf4":
+        models = {k: joblib.load(art_dir / f"lgbm_p_ge{k}.joblib") for k in THRESHOLDS}
+    elif mtype == "poisson":
+        models = {"poisson": joblib.load(art_dir / "lgbm_poisson.joblib")}
+    else:
+        raise ValueError(mtype)
+    return {"type": mtype, "models": models, "features": feats, "meta": meta}
+
+
+def predict_bundle(bundle: dict, df: pd.DataFrame) -> dict[int, np.ndarray]:
+    X = make_X(df, bundle["features"])
+    if bundle["type"] == "clf4":
+        return monotone_probs({k: m.predict_proba(X)[:, 1] for k, m in bundle["models"].items()})
+    return poisson_tail(bundle["models"]["poisson"].predict(X))
