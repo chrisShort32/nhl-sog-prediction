@@ -3,6 +3,7 @@ import traceback
 
 from sog.collection.collect_data import main as collect_data
 from sog.daily_pipeline import main as run_daily_pipeline
+from sog.reporting.load_db import main as load_db
 
 def ts() -> str:
     return datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -18,6 +19,9 @@ def main() -> None:
         print(f"[{ts()}] Running daily pipeline...", flush=True)
         run_daily_pipeline()
         print(f"[{ts()}] Daily pipeline complete.", flush=True)
+
+        print(f"[{ts()}] Loading results into the dashboard database...", flush=True)
+        load_db()
 
         print(f"[{ts()}] Full daily job completed successfully.", flush=True)
     except Exception:

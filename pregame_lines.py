@@ -78,6 +78,9 @@ def main(force: bool = False) -> None:
             print(f"[{ts()}] ERROR in {name} (lines already fetched; not refetching today)")
             traceback.print_exc()
             raise
+    from sog.reporting.load_db import main as load_db
+    print(f"[{ts()}] Loading suggestions into the dashboard database...")
+    load_db(days=2)
     print(f"[{ts()}] Pre-game lines job complete.")
 
 

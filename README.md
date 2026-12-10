@@ -107,8 +107,10 @@ export dashboard  → dashboard_data/latest/suggested_bets.parquet
 On matinee days (first game around 9:30–10:00 PT) the first check after the morning job
 is at 9:00, so lines come in about 30 minutes before puck drop.
 
-The **backend loader** (`services/infra/dashboard/app/loader.py`) is run by hand inside
-the container; it reads `dashboard_data/latest/`.
+At the end of both jobs, `sog/reporting/load_db.py` loads the results into the dashboard
+database. It runs `app.loader_v2` (the v2 schema behind `/api/v2`) and `app.loader` (the v1
+tables the current frontend uses) inside the `dashboard` container. The pre-game job only
+loads on the run that actually fetched lines. A load failure is logged but doesn't fail the job.
 
 ---
 
@@ -441,8 +443,14 @@ In one day, Phases 0–4 of its plan were completed.
   - code moved into the `sog/` package, with every path defined in `sog/paths.py`;
   - `data/`, `models/` and `outputs/` folders;
   - legacy code, data and old models moved to `~/archive`.
+- **Phase 5 (backend):**
+  - additive schema v2: predictions, suggestions, lines, bets taken, goalie game logs, model versions;
+  - automatic DB loading after both jobs;
+  - `/api/v2` (documented in `services/infra/dashboard/API_V2.md`);
+  - production hardening: Pacific time, no hot reload, debug container removed.
+  - Goalie identity (full name, headshot) added to the staged `goalie_game` table.
 - **Not done yet:**
-  - Phase 5 (backend/API/stats hub: goalie tables, pagination, scheduled loader);
+  - the new frontend (planned next);
   - closing-line tracking, which needs a second, paid odds call.
 
 ---
