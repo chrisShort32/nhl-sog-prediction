@@ -75,7 +75,11 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     # --- availability / rest
     df["f3_gp_season"] = gs.cumcount()
     prev_date = gp["game_date"].shift(1)
-    df["f3_days_since_last_game"] = (df["game_date"] - prev_date).dt.days
+    prev_season = gp["season"].shift(1)
+    # Only look back to the previous season: the daily build loads two seasons, so
+    # anything older would exist in training but not when serving.
+    days = (df["game_date"] - prev_date).dt.days
+    df["f3_days_since_last_game"] = days.where(df["season"] - prev_season <= 1)
 
     # --- usage (EWM over this season's games)
     df["f3_toi_ewm"] = gs["sg_toi_s"].transform(lambda s: _prior_ewm(s, HL_PLAYER))
