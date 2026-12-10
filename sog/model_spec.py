@@ -185,6 +185,13 @@ def load_model(art_dir) -> dict:
             "alpha": meta.get("nb_alpha", 0.0)}
 
 
+def predict_mean(bundle: dict, df: pd.DataFrame) -> np.ndarray:
+    """Expected SOG per row for count models (poisson / nb); NaN for clf4."""
+    if bundle["type"] == "clf4":
+        return np.full(len(df), np.nan)
+    return np.asarray(bundle["models"]["poisson"].predict(make_X(df, bundle["features"])), dtype=float)
+
+
 def predict_bundle(bundle: dict, df: pd.DataFrame) -> dict[int, np.ndarray]:
     X = make_X(df, bundle["features"])
     if bundle["type"] == "clf4":

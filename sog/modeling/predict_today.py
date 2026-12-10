@@ -33,6 +33,7 @@ def main() -> None:
 
     for k, p in model_spec.predict_bundle(bundle, tonight).items():
         tonight[f"p_ge{k}"] = p
+    tonight["expected_sog"] = model_spec.predict_mean(bundle, tonight).round(3)
     tonight["model_version"] = MODEL_VERSION
 
     # --- write output ---
@@ -41,7 +42,7 @@ def main() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     out_cols = ["game_id", "player_id", "player_name", "team", "opponent", "is_home",
-                "p_ge2", "p_ge3", "p_ge4", "p_ge5", "model_version"]
+                "p_ge2", "p_ge3", "p_ge4", "p_ge5", "expected_sog", "model_version"]
     tonight[out_cols].to_csv(out_path, index=False)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
