@@ -66,13 +66,18 @@ reliable edge on overs at a single book. They are still computed and kept in the
 Two cron jobs (`crontab -l`):
 
 ```
-30 8 * * *  flock -n  /tmp/nhl_pipeline.lock pipeline/run_daily.sh    >> logs/daily.log
+30 8-22 * * *  flock -n  /tmp/nhl_pipeline.lock pipeline/run_daily.sh    >> logs/daily.log
 0  * * * *  flock -w 900 /tmp/nhl_pipeline.lock pipeline/run_pregame.sh >> logs/pregame.log
 ```
 
 Both share one lock file, so they never run at the same time.
 
-**08:30 PT: daily job** (`run_daily.sh` → `daily_run.py`)
+The daily entry fires hourly but does real work once a day: `run_daily.sh` skips if
+`logs/daily_done_YYYYMMDD` exists, so a machine that was off or asleep at 08:30 catches up at
+the next half-hour after it wakes. A failed run retries next hour, at most 3 attempts a day
+(`logs/daily_attempts_YYYYMMDD`). To force a rerun today, delete those two files.
+
+**08:30 PT (or first chance after): daily job** (`run_daily.sh` → `daily_run.py`)
 
 ```
 collection   collector.py      schedule (last 14 days) → every FINAL game not stored yet
@@ -120,7 +125,7 @@ loads on the run that actually fetched lines. A load failure is logged but doesn
 pipeline/
 ├── README.md                 this file
 ├── requirements.txt          Python packages (installed in ~/venv)
-├── run_daily.sh              cron: 08:30 daily job
+├── run_daily.sh              cron: daily job (08:30, catch-up hourly)
 ├── run_pregame.sh            cron: hourly pre-game line check
 ├── daily_run.py              daily job = collection + sog/daily_pipeline.py
 ├── pregame_lines.py          pre-game job (lines → suggestions → dashboard)
