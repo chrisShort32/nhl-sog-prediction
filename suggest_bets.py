@@ -4,6 +4,10 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 from datetime import datetime
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from line_matching import match_lines  # noqa: E402
 
 def main() -> None:
     ROOT = Path(__file__).resolve().parent
@@ -31,10 +35,19 @@ def main() -> None:
         return
     betting_lines = pd.read_csv(line_file)
 
-    predictions = predictions[predictions["player_id"] != 8483678]  # Ignore Elias Pettersson the Defenseman
+    # Attach each line to a player id within its own game (line_matching.py),
+    # instead of joining on the display name.
+    matched, unmatched = match_lines(predictions, betting_lines)
+    if len(unmatched):
+        um_dir = LINES_DIR / "unmatched"
+        um_dir.mkdir(parents=True, exist_ok=True)
+        unmatched.to_csv(um_dir / f"unmatched_{today_str}.csv", index=False)
+        print(f"[{ts}] {len(unmatched)} of {len(betting_lines)} lines not matched to a player "
+              f"(see betting_lines/unmatched/unmatched_{today_str}.csv)")
+    odds_cols = [c for c in ["odds_2p", "odds_3p", "odds_4p", "odds_5p"] if c in betting_lines.columns]
     merged = predictions.merge(
-        betting_lines,
-        on=["player_name"],
+        matched[["game_id", "player_id"] + odds_cols],
+        on=["game_id", "player_id"],
         how="inner"
     )
 

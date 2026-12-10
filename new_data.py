@@ -12,9 +12,10 @@ from data_collection.staging import load_skater_games  # noqa: E402
 CURRENT_SEASON = 20262027
 
 
-def main(mode: str = "daily") -> None:
+def main(mode: str = "daily", pp_mode: str | None = None) -> None:
     """mode="daily": keep only CURRENT_SEASON (fast daily run).
     mode="train": keep every season (training / evaluation build).
+    pp_mode: override model_spec.PP_MODE (only for building comparison training sets).
 
     Reads the staged skater_game table (data_collection/staging.py), which
     replaces the eight box/pbp CSVs, their merges and the ARI->UTA patch.
@@ -25,10 +26,11 @@ def main(mode: str = "daily") -> None:
     OUT = ROOT / "parquets"
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    print(f"[{ts}] Starting new data pipeline ({mode}, PP convention: {model_spec.PP_MODE})...")
+    pp_mode = pp_mode or model_spec.PP_MODE
+    print(f"[{ts}] Starting new data pipeline ({mode}, PP convention: {pp_mode})...")
 
     seasons = [CURRENT_SEASON] if mode == "daily" else None
-    df = load_skater_games(seasons, pp_mode=model_spec.PP_MODE)
+    df = load_skater_games(seasons, pp_mode=pp_mode)
     dups = df.duplicated(["game_id", "player_id"]).sum()
     if dups:
         raise RuntimeError(f"{dups} duplicate player-game rows in staged data")
