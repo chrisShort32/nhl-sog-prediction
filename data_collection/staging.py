@@ -7,6 +7,8 @@ Tables, one Parquet file per season under pipeline/data/staged/<table>/<season>.
                box CSV merged with the play-by-play CSV (see SKATER_COLUMNS), plus
                the power-play counts in both conventions (see below)
   goalie_game  one row per goalie per game (starter, TOI, shots/saves by strength)
+  skater_toi   one row per skater per game with a stored shift chart: total, EV, PP,
+               PK and empty-net TOI in seconds (shift_toi.py)
   shot_events  one row per shot attempt (SOG, miss, block, goal) with shooter, goalie,
                coordinates, shot type, situationCode and the shooter's strength state
 
@@ -276,7 +278,8 @@ def parse_pbp(pbp: dict) -> tuple[list[dict], list[dict]]:
 
 # ------------------------------------------------------------------ season build
 def build_season(season: str) -> dict[str, pd.DataFrame]:
-    games, skaters, goalies, shots = [], [], [], []
+    from .shift_toi import toi_by_strength
+    games, skaters, goalies, shots, tois = [], [], [], [], []
     for gid in raw_store.iter_game_ids("boxscore", season=season):
         box = raw_store.read(gid, "boxscore")
         if box.get("gameState") not in raw_store.FINAL_STATES:
@@ -284,7 +287,14 @@ def build_season(season: str) -> dict[str, pd.DataFrame]:
         if not raw_store.exists(gid, "play-by-play"):
             raise RuntimeError(f"{gid}: boxscore stored without play-by-play")
         g, sk_box, gl = parse_box(box)
-        sk_pbp, ev = parse_pbp(raw_store.read(gid, "play-by-play"))
+        pbp = raw_store.read(gid, "play-by-play")
+        sk_pbp, ev = parse_pbp(pbp)
+        if raw_store.exists(gid, "shiftcharts"):
+            t = toi_by_strength(raw_store.read(gid, "shiftcharts"), pbp)
+            if len(t):
+                t.insert(0, "game_id", int(gid))
+                t.insert(0, "season", int(season))
+                tois.append(t)
         games.append(g); goalies += gl; shots += ev
         pbp_by_key = {(r["team_id"], r["player_id"]): r for r in sk_pbp}
         for r in sk_box:  # inner join on team + player, as new_data.py did
@@ -292,7 +302,10 @@ def build_season(season: str) -> dict[str, pd.DataFrame]:
             if p is not None:
                 skaters.append({**r, **{k: v for k, v in p.items() if k not in ("season", "game_id", "team_id", "player_id")}})
     out = {"games": pd.DataFrame(games), "skater_game": pd.DataFrame(skaters),
-           "goalie_game": pd.DataFrame(goalies), "shot_events": pd.DataFrame(shots)}
+           "goalie_game": pd.DataFrame(goalies), "shot_events": pd.DataFrame(shots),
+           "skater_toi": pd.concat(tois, ignore_index=True) if tois else pd.DataFrame(
+               columns=["season", "game_id", "player_id", "team_id", "toi_total_s", "toi_ev_s",
+                        "toi_pp_s", "toi_pk_s", "toi_en_s", "n_shifts"])}
     for df in out.values():
         for c in ("season", "game_id", "player_id", "team_id", "opponent_id"):
             if c in df.columns:
