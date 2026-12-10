@@ -1,8 +1,8 @@
 from datetime import datetime
 import traceback
 
-from data_collection.collect_data import main as collect_data
-from run_daily_pipeline import main as run_daily_pipeline
+from sog.collection.collect_data import main as collect_data
+from sog.daily_pipeline import main as run_daily_pipeline
 
 def ts() -> str:
     return datetime.now().strftime("%Y%m%d_%H%M%S")

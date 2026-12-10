@@ -23,7 +23,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parent
+from sog import paths
+
 LOCAL_TZ = ZoneInfo("America/Los_Angeles")
 LEAD_HOURS = 2.0
 
@@ -35,11 +36,11 @@ def ts() -> str:
 def main(force: bool = False) -> None:
     now = datetime.now(LOCAL_TZ)
     today = now.strftime("%Y%m%d")
-    marker = ROOT / "logs" / f"pregame_fetched_{today}"
+    marker = paths.LOGS / f"pregame_fetched_{today}"
     if marker.exists() and not force:
         return  # already done today; stay quiet on the remaining hourly checks
 
-    slate_file = ROOT / "data_collection" / "todays_games.csv"
+    slate_file = paths.SLATE_FILE
     try:
         slate = pd.read_csv(slate_file)
     except (FileNotFoundError, pd.errors.EmptyDataError):
@@ -49,7 +50,7 @@ def main(force: bool = False) -> None:
     if str(slate["game_date"].iloc[0]).replace("-", "") != today:
         print(f"[{ts()}] Slate file is not for today yet (daily job pending); waiting.")
         return
-    if not (ROOT / "predictions" / f"preds_{today}.csv").exists():
+    if not (paths.PREDICTIONS / f"preds_{today}.csv").exists():
         print(f"[{ts()}] No predictions for today yet; waiting.")
         return
 
@@ -59,10 +60,10 @@ def main(force: bool = False) -> None:
         return  # too early; a later hourly check will run it
     print(f"[{ts()}] Pre-game lines job: first puck drop {first:%H:%M %Z}, running now ({now:%H:%M}).")
 
-    from data_collection.get_lines import main as fetch_lines
-    from data_collection.aggregate_lines import main as aggregate_lines
-    from suggest_bets import main as suggest_bets
-    from export_dashboard_parquets import main as export_dashboard
+    from sog.collection.get_lines import main as fetch_lines
+    from sog.collection.aggregate_lines import main as aggregate_lines
+    from sog.betting.suggest_bets import main as suggest_bets
+    from sog.reporting.export_dashboard_parquets import main as export_dashboard
 
     fetch_lines()  # raises (no marker) if the credit guard refuses or the API fails
     marker.parent.mkdir(parents=True, exist_ok=True)

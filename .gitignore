@@ -2,41 +2,30 @@
 __pycache__/
 *.pyc
 *.pyo
-
-# Virtualenv
 venv/
-.env
-
-# Big artifacts / data
-model_artifacts*/
-*.parquet
-*.csv
-*.json
-parquets/
-predictions/
-suggested_bets/
-eval_outputs/
-dashboard_data/
-data_collection/*cache*/
-**/*cache*/
-logs/
-*.log
-
-
-# Caches / API cache
-betting_lines_cache/
-data_collection/game_cache_2022_2026/
-data_collection/update_game_cache/
 
 # Secrets
+.env
 *.env
 *.key
 *.pem
 
+# Data, models and outputs (regenerated or too large for git)
+# raw API store, staged tables, features, lines
+data/
+# model artifacts (one folder per version); the betting calibration is tracked
+models/*
+!models/betting_calibration.json
+# predictions, suggested bets, evaluation summaries
+outputs/
+# exported for the backend
+dashboard_data/
+logs/
+*.log
+*.parquet
+# includes bets_taken.csv (your personal bet log)
+*.csv
+
 # OS / editor
 .DS_Store
 .vscode/
-
-# Raw / staged data store (data_collection/raw_store.py, staging.py)
-data/
-features/
