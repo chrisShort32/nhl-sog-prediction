@@ -121,6 +121,7 @@ def parse_events_to_alt_rows_today(events: List[Dict[str, Any]]) -> List[Dict[st
             alt_market = next((m for m in markets if m.get("key") == ALT_MARKET_KEY), None)
             if not alt_market:
                 continue
+            last_update = alt_market.get("last_update") or book.get("last_update")
 
             for out in alt_market.get("outcomes", []) or []:
                 player = out.get("description") or out.get("player") or ""
@@ -143,6 +144,7 @@ def parse_events_to_alt_rows_today(events: List[Dict[str, Any]]) -> List[Dict[st
                     "point": pt,          # e.g. 1.5, 2.5, 3.5...
                     "price": price,
                     "imp_prob": american_to_implied_prob(price),
+                    "last_update": last_update,
                 })
 
     return alt_rows
@@ -266,6 +268,20 @@ def main() -> None:
     today_str = datetime.now().strftime("%Y%m%d")
     write_csv(ROOT / f"betting_lines/betting_lines_{today_str}.csv", alt_wide)
     print(f"Wrote betting_lines_{today_str}.csv")
+
+    # Per-book prices (one row per book / player / point) with the book's update
+    # time. Needed later for best-price EV and de-vigging; the averaged file
+    # above loses this.
+    if alt_rows:
+        books_dir = ROOT / "betting_lines" / "books"
+        books_dir.mkdir(parents=True, exist_ok=True)
+        fields = ["event_id", "home_team", "away_team", "book_key", "player_name",
+                  "point", "price", "imp_prob", "last_update"]
+        with open(books_dir / f"betting_lines_books_{today_str}.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerows(alt_rows)
+        print(f"Wrote books/betting_lines_books_{today_str}.csv ({len(alt_rows)} rows)")
 
 if __name__ == "__main__":
     main()

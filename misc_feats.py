@@ -18,10 +18,13 @@ import numpy as np
 from pathlib import Path
 from datetime import datetime
 
-def main() -> None:
+def main(out_dir: Path | None = None) -> None:
+    """Writes df_model.parquet and player_latest.parquet to out_dir
+    (default: features/daily, used by predict_today.py)."""
     ROOT = Path(__file__).resolve().parent
     DATA = ROOT / "parquets"
-    OUT = ROOT / "model_artifacts_v6"
+    OUT = Path(out_dir) if out_dir is not None else ROOT / "features" / "daily"
+    OUT.mkdir(parents=True, exist_ok=True)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     
@@ -32,14 +35,16 @@ def main() -> None:
     
     df = df.sort_values(["player_id", "game_date", "game_id"])
     
-    # Rolling TOI + PIM
-    g_plr = df.groupby("player_id")
+    # Rolling TOI + PIM, per (player, season) like every other player feature.
+    # (Rolling across seasons made these differ between training, which has
+    # last season's games, and the daily run, which only loads this season.)
+    g_plr = df.groupby(["player_id", "season"])
 
-    df["plr_roll5_toi"]  = g_plr["toi_seconds"].transform(lambda s: s.shift(1).rolling(5).mean())
-    df["plr_roll10_toi"] = g_plr["toi_seconds"].transform(lambda s: s.shift(1).rolling(10).mean())
+    df["plr_roll5_toi"]  = g_plr["toi_seconds"].transform(lambda s: s.shift(1).rolling(5, min_periods=1).mean())
+    df["plr_roll10_toi"] = g_plr["toi_seconds"].transform(lambda s: s.shift(1).rolling(10, min_periods=1).mean())
 
-    df["plr_roll5_pim"]   = g_plr["pim"].transform(lambda s: s.shift(1).rolling(5).mean())
-    df["plr_roll10_pim"]  = g_plr["pim"].transform(lambda s: s.shift(1).rolling(10).mean())
+    df["plr_roll5_pim"]   = g_plr["pim"].transform(lambda s: s.shift(1).rolling(5, min_periods=1).mean())
+    df["plr_roll10_pim"]  = g_plr["pim"].transform(lambda s: s.shift(1).rolling(10, min_periods=1).mean())
     df["plr_avg_pim_pre"] = g_plr["pim"].transform(lambda s: s.shift(1).expanding().mean())
     
     # Build team-game table
@@ -303,11 +308,11 @@ def main() -> None:
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     
-    print(f"Saving player_latest_v6.parquet at {ts}...")
-    player_latest.to_parquet(OUT / "player_latest_v6.parquet", index=False)
-    
-    print(f"Saving df_model_v6.parquet at {ts}...")
-    df.to_parquet(OUT / "df_model_v6.parquet", index=False)
+    print(f"Saving player_latest.parquet to {OUT} at {ts}...")
+    player_latest.to_parquet(OUT / "player_latest.parquet", index=False)
+
+    print(f"Saving df_model.parquet to {OUT} at {ts}...")
+    df.to_parquet(OUT / "df_model.parquet", index=False)
     
 if __name__ == "__main__":
     main()

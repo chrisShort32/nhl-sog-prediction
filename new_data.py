@@ -3,7 +3,16 @@ from pathlib import Path
 import pandas as pd
 from datetime import datetime
 
-def main() -> None:
+# Season used by the daily run. Features are computed per (player, season) and
+# per (team, season), so the daily run only needs this season's games.
+CURRENT_SEASON = 20262027
+
+
+def main(mode: str = "daily") -> None:
+    """mode="daily": keep only CURRENT_SEASON (fast daily run).
+    mode="train": keep every season (training / evaluation build)."""
+    if mode not in ("daily", "train"):
+        raise ValueError(f"mode must be 'daily' or 'train', got {mode!r}")
     ROOT = Path(__file__).resolve().parent
     DATA = ROOT / "data_collection"
     OUT = ROOT / "parquets"
@@ -80,8 +89,8 @@ def main() -> None:
     if len(df) < n_before:
         print(f"[{ts}] Dropped {n_before - len(df)} duplicate player-game rows across source files.")
 
-    # Uncomment this filter when not training
-    df = df[df["season"] == 20262027].copy()
+    if mode == "daily":
+        df = df[df["season"] == CURRENT_SEASON].copy()
 
     # Save to parquet
     df.to_parquet(OUT / "player_data.parquet", index=False)

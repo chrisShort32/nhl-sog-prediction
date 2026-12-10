@@ -1,6 +1,8 @@
 import json
 import requests
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
@@ -40,19 +42,49 @@ def get_odds_for_event(event_id: str):
     data = r.json()
     return data
 
+LOCAL_TZ = ZoneInfo("America/Los_Angeles")
+
+
+def starts_today(event: dict) -> bool:
+    """True if the event's commence_time falls on today's local (LA) date."""
+    ct = event.get("commence_time")
+    if not ct:
+        return False
+    start = datetime.fromisoformat(ct.replace("Z", "+00:00")).astimezone(LOCAL_TZ)
+    return start.date() == datetime.now(LOCAL_TZ).date()
+
+
 def main() -> None:
     event_ids, data = get_event_ids()
     with open(os.path.join(CACHE_DIR, "event_ids.json"), "w") as f:
         json.dump(event_ids, f, indent=2)
     with open(os.path.join(CACHE_DIR, "events_data.json"), "w") as f:
         json.dump(data, f, indent=2)
-    print(f"Found {len(event_ids)} events.")
-    for event_id in event_ids:
+
+    # Only today's games are used downstream (aggregate_lines filters to today),
+    # so don't spend quota on events days ahead (they usually have no bookmakers yet).
+    today_events = [e for e in data if starts_today(e)]
+    print(f"Found {len(event_ids)} events, {len(today_events)} starting today.")
+
+    # Timestamped copy of every raw response, so line timing can be analysed later.
+    fetched_at = datetime.now(LOCAL_TZ)
+    snap_dir = CACHE_DIR / "raw" / fetched_at.strftime("%Y%m%d_%H%M%S")
+    snap_dir.mkdir(parents=True, exist_ok=True)
+
+    for event in today_events:
+        event_id = event["id"]
         print(f"Fetching odds for event {event_id}...")
         odds_data = get_odds_for_event(event_id)
-        with open(os.path.join(CACHE_DIR, f"odds_{event_id}.json"), "w") as f:
-            json.dump(odds_data, f, indent=2)
-            
+        with open(snap_dir / f"odds_{event_id}.json", "w") as f:
+            json.dump({"fetched_at": fetched_at.isoformat(), "response": odds_data}, f, indent=2)
+        if isinstance(odds_data, dict) and "bookmakers" in odds_data:
+            with open(os.path.join(CACHE_DIR, f"odds_{event_id}.json"), "w") as f:
+                json.dump(odds_data, f, indent=2)
+        else:
+            # Error bodies (e.g. {"message": "Service Unavailable"}) must not
+            # overwrite a good cached response for the same event.
+            print(f"WARNING: bad odds response for {event_id}: {str(odds_data)[:200]}")
+
     print("Done.")
 
 if __name__ == "__main__":

@@ -133,10 +133,11 @@ def main() -> None:
         imp_col = f"imp_{m}"
         edge_col = f"edge_{m}"
 
-        tmp = merged[[
-            "game_id", "player_id", "player_name", "team", "opponent", "is_home",
-            p_col, odds_col, imp_col, edge_col
-        ]].copy()
+        keep = ["game_id", "player_id", "player_name", "team", "opponent", "is_home",
+                p_col, odds_col, imp_col, edge_col]
+        if "model_version" in merged.columns:
+            keep.append("model_version")
+        tmp = merged[keep].copy()
 
         tmp.rename(columns={
             p_col: "p_over",
