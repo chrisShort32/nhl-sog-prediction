@@ -8,6 +8,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from line_matching import match_lines  # noqa: E402
+import ev_layer  # noqa: E402
+
+# Which rule picks unders:
+#   "current": the original rule (model p_under >= 0.53, estimated edge >= 6%, odds range)
+#   "ev"     : blended probability, expected value >= ev_layer.MIN_EDGE at the estimated
+#              price, one market per player-game. More robust if real under prices are
+#              worse than the 6%-vig estimate (AUDIT.md Phase 4), fewer bets.
+UNDER_RULE = "current"
 
 def main() -> None:
     ROOT = Path(__file__).resolve().parent
@@ -174,6 +182,15 @@ def main() -> None:
         rows.append(tmp)
 
     markets_long = pd.concat(rows, ignore_index=True)
+
+    # Expected value vs the de-vigged market (ev_layer.py). Informational unless
+    # UNDER_RULE = "ev"; break-even "min_odds_*" columns are always provided.
+    cal = ev_layer.load_calibration()
+    if cal is not None:
+        markets_long = ev_layer.add_ev_columns(markets_long, cal)
+    else:
+        print(f"[{ts}] WARNING: betting_calibration.json missing; EV columns not computed")
+    markets_long = attach_best_prices(markets_long, predictions, LINES_DIR, today_str)
     
     # Conditions
     is_under = (
@@ -182,6 +199,10 @@ def main() -> None:
         (markets_long["odds_under_est"] >= RULES["under_odds_min"]) &
         (markets_long["odds_under_est"] <= RULES["under_odds_max"])
     )
+    if UNDER_RULE == "ev" and "ev_under_est" in markets_long:
+        ok = markets_long["ev_under_est"] >= ev_layer.MIN_EDGE
+        best = markets_long[ok].sort_values("ev_under_est", ascending=False).drop_duplicates(["game_id", "player_id"]).index
+        is_under = markets_long.index.isin(best)
 
     is_value = (
         (markets_long["edge_over"] >= RULES["value_edge_min"]) &
@@ -253,6 +274,16 @@ def main() -> None:
         markets_long["edge_over"]
     )
 
+    # Stake suggestion (quarter Kelly on the blended probability, capped per bet and
+    # per game) for actionable rows; 0 for everything else.
+    markets_long["under_rule"] = UNDER_RULE
+    markets_long["kelly_pct"] = 0.0
+    if "p_blend" in markets_long:
+        act = markets_long["bet_type"].isin(["under", "value", "single", "parlay"])
+        p_side = np.where(markets_long["side"] == "under", markets_long["p_under_blend"], markets_long["p_blend"])
+        markets_long.loc[act, "kelly_pct"] = ev_layer.kelly_pct(p_side[act], markets_long.loc[act, "bet_odds"])
+        markets_long["kelly_pct"] = ev_layer.cap_per_game(markets_long).round(2)
+
     feat_cols = [
         "game_id",
         "player_id",
@@ -281,5 +312,27 @@ def main() -> None:
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     print(f"Suggest bets process complete at {ts}. Data saved to {out_path}")
     
+def attach_best_prices(ml: pd.DataFrame, predictions: pd.DataFrame, lines_dir: Path, today_str: str) -> pd.DataFrame:
+    """Best over price across books (from aggregate_lines' per-book file), if present."""
+    f = lines_dir / "books" / f"betting_lines_books_{today_str}.csv"
+    ml = ml.copy()
+    ml["best_odds_over"], ml["best_book"] = np.nan, None
+    if not f.exists():
+        return ml
+    b = pd.read_csv(f)
+    b = b[(b["point"] % 1 == 0.5) & b["point"].between(1.5, 4.5)].copy()
+    b["threshold"] = (b["point"] + 0.5).astype(int)
+    b["dec"] = ev_layer.american_to_dec(b["price"])
+    b = b.sort_values("dec", ascending=False).drop_duplicates(["player_name", "home_team", "away_team", "threshold"])
+    m, _ = match_lines(predictions, b[["player_name", "home_team", "away_team"]].drop_duplicates())
+    m = m.rename(columns={"line_player_name": "player_name"})
+    b = b.merge(m[["player_name", "home_team", "away_team", "game_id", "player_id"]],
+                on=["player_name", "home_team", "away_team"])
+    b = b[["game_id", "player_id", "threshold", "price", "book_key"]].rename(
+        columns={"price": "best_odds_over", "book_key": "best_book"})
+    ml = ml.drop(columns=["best_odds_over", "best_book"]).merge(b, on=["game_id", "player_id", "threshold"], how="left")
+    return ml
+
+
 if __name__ == "__main__":
     main()
