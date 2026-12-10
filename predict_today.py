@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import model_spec  # noqa: E402
 
 # Model used for daily predictions. Change this (and nothing else) to deploy a new version.
-MODEL_VERSION = "v8"
+MODEL_VERSION = "v9"
 
 
 def main() -> None:

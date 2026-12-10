@@ -148,10 +148,23 @@ def feature_set(df: pd.DataFrame, name: str) -> list[str]:
 # A model artifact dir holds metadata.json (incl. "model_type"), feature_cols.json and:
 #   model_type "clf4"   : lgbm_p_ge{k}.joblib, one binary classifier per threshold
 #   model_type "poisson": lgbm_poisson.joblib, one count model; P(k+) from the Poisson tail
+#   model_type "nb"     : same count model; P(k+) from a negative-binomial tail whose
+#                         dispersion (metadata nb_alpha) was fitted out of sample
 def poisson_tail(lam, thresholds=THRESHOLDS) -> dict[int, np.ndarray]:
     from scipy.stats import poisson
     lam = np.clip(np.asarray(lam, dtype=float), 1e-6, None)
     return {k: 1.0 - poisson.cdf(k - 1, lam) for k in thresholds}
+
+
+def nb_tail(mu, alpha: float, thresholds=THRESHOLDS) -> dict[int, np.ndarray]:
+    """Negative-binomial tail with mean mu and variance mu + alpha*mu^2."""
+    from scipy.stats import nbinom
+    mu = np.clip(np.asarray(mu, dtype=float), 1e-6, None)
+    if alpha <= 1e-9:
+        return poisson_tail(mu, thresholds)
+    n = 1.0 / alpha
+    p = n / (n + mu)
+    return {k: nbinom.sf(k - 1, n, p) for k in thresholds}
 
 
 def load_model(art_dir) -> dict:
@@ -164,15 +177,19 @@ def load_model(art_dir) -> dict:
     mtype = meta.get("model_type", "clf4")  # v8 predates the field
     if mtype == "clf4":
         models = {k: joblib.load(art_dir / f"lgbm_p_ge{k}.joblib") for k in THRESHOLDS}
-    elif mtype == "poisson":
+    elif mtype in ("poisson", "nb"):
         models = {"poisson": joblib.load(art_dir / "lgbm_poisson.joblib")}
     else:
         raise ValueError(mtype)
-    return {"type": mtype, "models": models, "features": feats, "meta": meta}
+    return {"type": mtype, "models": models, "features": feats, "meta": meta,
+            "alpha": meta.get("nb_alpha", 0.0)}
 
 
 def predict_bundle(bundle: dict, df: pd.DataFrame) -> dict[int, np.ndarray]:
     X = make_X(df, bundle["features"])
     if bundle["type"] == "clf4":
         return monotone_probs({k: m.predict_proba(X)[:, 1] for k, m in bundle["models"].items()})
-    return poisson_tail(bundle["models"]["poisson"].predict(X))
+    mu = bundle["models"]["poisson"].predict(X)
+    if bundle["type"] == "nb":
+        return nb_tail(mu, bundle["alpha"])
+    return poisson_tail(mu)
